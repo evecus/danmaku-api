@@ -1,0 +1,34 @@
+[package]
+name = "danmaku-api"
+version = "0.1.0"
+edition = "2021"
+description = "Danmu API server rewritten in Rust with QuickJS extension layer"
+
+[dependencies]
+axum = "0.7"
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "gzip", "brotli"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+moka = { version = "0.12", features = ["future"] }
+dashmap = "6"
+rquickjs = { version = "0.8", features = ["macro", "futures"] }
+async-trait = "0.1"
+futures = "0.3"
+chrono = "0.4"
+url = "2"
+md-5 = "0.10"
+base64 = "0.22"
+brotli = "3"
+regex = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
