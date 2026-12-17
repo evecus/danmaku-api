@@ -17,7 +17,8 @@ use crate::rules::{
 use std::collections::HashMap;
 use crate::sources::{
     bilibili::BilibiliSource, iqiyi::IqiyiSource, leshi::LeshiSource, mango::MangoSource,
-    migu::MiguSource, sohu::SohuSource, tencent::TencentSource, youku::YoukuSource,
+    migu::MiguSource, sohu::SohuSource, tencent::TencentSource, xigua::XiguaSource,
+    youku::YoukuSource,
 };
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, StatusCode};
@@ -46,6 +47,7 @@ pub struct AppState {
     pub migu: Arc<MiguSource>,
     pub sohu: Arc<SohuSource>,
     pub leshi: Arc<LeshiSource>,
+    pub xigua: Arc<XiguaSource>,
     pub search_cache: Cache<String, ApiResponse<AnimeList>>,
     /// 弹幕结果缓存（key = comment 路由里的 id）。
     /// 同时承担「同 id 并发请求合并」：客户端读超时后重试时，会直接等待上一次仍在进行的抓取，
@@ -189,7 +191,7 @@ async fn root(State(s): State<AppState>) -> Json<serde_json::Value> {
         "name": "danmaku-api",
         "version": env!("CARGO_PKG_VERSION"),
         "engine": "rust",
-        "sources": ["tencent", "youku", "iqiyi", "mango", "bilibili", "migu", "sohu", "leshi"],
+        "sources": ["tencent", "youku", "iqiyi", "mango", "bilibili", "migu", "sohu", "leshi", "xigua"],
         "token_required": true,
     }))
 }
@@ -233,7 +235,8 @@ async fn search_anime(
     let g = crate::sources::timed_search("migu", s.migu.search(&q.keyword));
     let so = crate::sources::timed_search("sohu", s.sohu.search(&q.keyword));
     let le = crate::sources::timed_search("leshi", s.leshi.search(&q.keyword));
-    let (tr, yr, ir, mr, br, gr, sr, lr) = tokio::join!(t, y, i, m, b, g, so, le);
+    let xi = crate::sources::timed_search("xigua", s.xigua.search(&q.keyword));
+    let (tr, yr, ir, mr, br, gr, sr, lr, xr) = tokio::join!(t, y, i, m, b, g, so, le, xi);
     if let Err(ref e) = tr { tracing::warn!("[tencent] search error: {}", e); }
     if let Err(ref e) = yr { tracing::warn!("[youku] search error: {}", e); }
     if let Err(ref e) = ir { tracing::warn!("[iqiyi] search error: {}", e); }
@@ -242,6 +245,7 @@ async fn search_anime(
     if let Err(ref e) = gr { tracing::warn!("[migu] search error: {}", e); }
     if let Err(ref e) = sr { tracing::warn!("[sohu] search error: {}", e); }
     if let Err(ref e) = lr { tracing::warn!("[leshi] search error: {}", e); }
+    if let Err(ref e) = xr { tracing::warn!("[xigua] search error: {}", e); }
     if src == "all" || src == "tencent" {
         animes.extend(tr.unwrap_or_default());
     }
@@ -265,6 +269,9 @@ async fn search_anime(
     }
     if src == "all" || src == "leshi" {
         animes.extend(lr.unwrap_or_default());
+    }
+    if src == "all" || src == "xigua" {
+        animes.extend(xr.unwrap_or_default());
     }
 
     // ==== 标题/剧集匹配过滤 ====
@@ -452,7 +459,7 @@ async fn match_core(s: &AppState, q: MatchQuery) -> Json<ApiResponse<serde_json:
     // 用映射后的剧名搜索（复用与 search_anime 相同的前端源并发）
     let src = q.source.as_deref().unwrap_or("all");
     let results = crate::sources::search_all(
-        &s.tencent, &s.youku, &s.iqiyi, &s.mango, &s.bilibili, &s.migu, &s.sohu, &s.leshi, &search_title, src,
+        &s.tencent, &s.youku, &s.iqiyi, &s.mango, &s.bilibili, &s.migu, &s.sohu, &s.leshi, &s.xigua, &search_title, src,
     ).await;
     let best = results.first().cloned();
 
@@ -668,6 +675,7 @@ async fn fetch_comments(s: &AppState, src: &str, real_id: &str) -> Vec<Comment> 
         "migu" => s.migu.comments(real_id).await,
         "sohu" => s.sohu.comments(real_id).await,
         "leshi" => s.leshi.comments(real_id).await,
+        "xigua" => s.xigua.comments(real_id).await,
         _ => s.tencent.comments(real_id).await,
     };
     match result {
@@ -690,6 +698,7 @@ async fn fetch_episodes(s: &AppState, src: &str, real_id: &str) -> Vec<Episode> 
         "migu" => s.migu.episodes(real_id).await.unwrap_or_default(),
         "sohu" => s.sohu.episodes(real_id).await.unwrap_or_default(),
         "leshi" => s.leshi.episodes(real_id).await.unwrap_or_default(),
+        "xigua" => s.xigua.episodes(real_id).await.unwrap_or_default(),
         _ => vec![],
     }
 }
@@ -697,7 +706,7 @@ async fn fetch_episodes(s: &AppState, src: &str, real_id: &str) -> Vec<Episode> 
 /// 剧名关键词搜索 + 标题匹配打分，返回匹配到的 anime（不含 block/merge，供 search_episodes 剧名路径复用）。
 async fn search_animes_by_title(s: &AppState, keyword: &str) -> Vec<Anime> {
     let raw = crate::sources::search_all(
-        &s.tencent, &s.youku, &s.iqiyi, &s.mango, &s.bilibili, &s.migu, &s.sohu, &s.leshi, keyword, "all",
+        &s.tencent, &s.youku, &s.iqiyi, &s.mango, &s.bilibili, &s.migu, &s.sohu, &s.leshi, &s.xigua, keyword, "all",
     ).await;
     let season = get_explicit_season_number(keyword);
     let qn = normalize_title_for_match(keyword);
@@ -1451,6 +1460,7 @@ pub fn make_app_state(cfg: Config, config_path: std::path::PathBuf) -> AppState 
         migu: Arc::new(MiguSource::new(http.clone())),
         sohu: Arc::new(SohuSource::new(http.clone())),
         leshi: Arc::new(LeshiSource::new(http.clone())),
+        xigua: Arc::new(XiguaSource::new(http.clone())),
         search_cache: Cache::builder().time_to_live(ttl).build(),
         episodes_cache: Cache::builder().time_to_live(ttl).max_capacity(256).build(),
         comment_cache: Cache::builder()

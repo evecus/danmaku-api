@@ -21,7 +21,7 @@ proxy = ""
 # 恢复后 60 秒内继续直连再自动尝试代理。设为 false 则代理故障时直接报错不回退。
 proxy_fallback = true
 
-# 搜索源顺序（兼容原配置项；实际弹幕抓取源固定为 tencent/youku/iqiyi/mango/bilibili/migu/sohu/leshi）
+# 搜索源顺序（兼容原配置项；实际弹幕抓取源固定为 tencent/youku/iqiyi/mango/bilibili/migu/sohu/leshi/xigua）
 source_order = ["douban", "360", "renren", "hanjutv"]
 
 # 搜索 / 弹幕缓存分钟数

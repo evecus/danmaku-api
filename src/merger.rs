@@ -27,6 +27,7 @@ pub fn source_label(source: &str) -> &'static str {
         "migu" => "咪咕",
         "sohu" => "搜狐",
         "leshi" => "乐视",
+        "xigua" => "西瓜",
         _ => "未知",
     }
 }

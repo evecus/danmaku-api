@@ -6,6 +6,7 @@ pub mod bilibili;
 pub mod migu;
 pub mod sohu;
 pub mod leshi;
+pub mod xigua;
 
 use crate::models::Anime;
 use bilibili::BilibiliSource;
@@ -16,6 +17,7 @@ use migu::MiguSource;
 use sohu::SohuSource;
 use tencent::TencentSource;
 use youku::YoukuSource;
+use xigua::XiguaSource;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -62,6 +64,7 @@ pub async fn search_all_grouped(
     migu: &MiguSource,
     sohu: &SohuSource,
     leshi: &LeshiSource,
+    xigua: &XiguaSource,
     keyword: &str,
     src: &str,
 ) -> Vec<(String, Vec<Anime>)> {
@@ -73,7 +76,8 @@ pub async fn search_all_grouped(
     let g = timed_search("migu", migu.search(keyword));
     let s = timed_search("sohu", sohu.search(keyword));
     let l = timed_search("leshi", leshi.search(keyword));
-    let (tr, yr, ir, mr, br, gr, sr, lr) = tokio::join!(t, y, i, m, b, g, s, l);
+    let x = timed_search("xigua", xigua.search(keyword));
+    let (tr, yr, ir, mr, br, gr, sr, lr, xr) = tokio::join!(t, y, i, m, b, g, s, l, x);
     if let Err(ref e) = tr { tracing::warn!("[tencent] search error: {}", e); }
     if let Err(ref e) = yr { tracing::warn!("[youku] search error: {}", e); }
     if let Err(ref e) = ir { tracing::warn!("[iqiyi] search error: {}", e); }
@@ -82,6 +86,7 @@ pub async fn search_all_grouped(
     if let Err(ref e) = gr { tracing::warn!("[migu] search error: {}", e); }
     if let Err(ref e) = sr { tracing::warn!("[sohu] search error: {}", e); }
     if let Err(ref e) = lr { tracing::warn!("[leshi] search error: {}", e); }
+    if let Err(ref e) = xr { tracing::warn!("[xigua] search error: {}", e); }
 
     let want = |s: &str| src == "all" || src == s;
     let mut out = Vec::new();
@@ -93,6 +98,7 @@ pub async fn search_all_grouped(
     if want("migu") { out.push(("migu".into(), gr.unwrap_or_default())); }
     if want("sohu") { out.push(("sohu".into(), sr.unwrap_or_default())); }
     if want("leshi") { out.push(("leshi".into(), lr.unwrap_or_default())); }
+    if want("xigua") { out.push(("xigua".into(), xr.unwrap_or_default())); }
     out
 }
 
@@ -106,10 +112,11 @@ pub async fn search_all(
     migu: &MiguSource,
     sohu: &SohuSource,
     leshi: &LeshiSource,
+    xigua: &XiguaSource,
     keyword: &str,
     src: &str,
 ) -> Vec<Anime> {
-    search_all_grouped(tencent, youku, iqiyi, mango, bilibili, migu, sohu, leshi, keyword, src)
+    search_all_grouped(tencent, youku, iqiyi, mango, bilibili, migu, sohu, leshi, xigua, keyword, src)
         .await
         .into_iter()
         .flat_map(|(_, v)| v)
