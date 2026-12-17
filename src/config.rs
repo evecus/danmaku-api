@@ -47,7 +47,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            token: "dm123".into(),
+            token: "dm1234".into(),
             port: 9321,
             proxy_port: 5321,
             source_order: vec![
@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn default_config_is_self_contained() {
         let c = Config::default();
-        assert_eq!(c.token, "dm123");
+        assert_eq!(c.token, "dm1234");
         assert_eq!(c.port, 9321);
         assert!(c.merge_enabled);
     }

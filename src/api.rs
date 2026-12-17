@@ -175,7 +175,7 @@ async fn require_token(State(s): State<AppState>, req: Request, next: Next) -> R
 
 /// 管理接口鉴权：必须显式配置 ADMIN_TOKEN，且请求必须携带与之匹配的值。
 /// 修复：不再回退到普通 TOKEN——否则一旦 TOKEN 从 /api/config 泄露或为默认值
-/// dm123，任何人都能接管 Cookie 管理接口（查看登录态/扫码/替换 Cookie）。
+/// dm1234，任何人都能接管 Cookie 管理接口（查看登录态/扫码/替换 Cookie）。
 /// 未配置 ADMIN_TOKEN 时一律拒绝，管理接口默认关闭。
 fn admin_ok(state: &AppState, token: Option<&str>) -> bool {
     if state.cfg.admin_token.is_empty() {
@@ -1541,7 +1541,7 @@ mod tests {
     fn test_auth_ok_default_token_forced() {
         let cfg = Config::default();
         assert!(!cfg.token_ok(None), "默认 token 也禁止匿名访问（强制鉴权）");
-        assert!(cfg.token_ok(Some("dm123")));
+        assert!(cfg.token_ok(Some("dm1234")));
     }
 
     /// 问题3：admin_ok 不得回退到普通 token；未配置 admin_token 时一律拒绝。
