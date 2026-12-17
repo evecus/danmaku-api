@@ -94,10 +94,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/:token/api/v2/bangumi/:id", get(bangumi))
         .route("/api/logs", get(logs))
         .route("/api/config", get(config_info))
+        // 根路径同样纳入强制鉴权：不带 token 浏览器访问也返回 401。
+        .route("/", get(root))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
 
     Router::new()
-        .route("/", get(root))
         .route("/:token", get(root_with_token))
         // ==== Cookie 管理接口（独立 ADMIN_TOKEN 鉴权，见 admin_ok / 各 handler）====
         .route("/api/cookie/status", get(cookie_status))
