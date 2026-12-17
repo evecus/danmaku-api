@@ -1,0 +1,59 @@
+# danmaku-api 配置示例
+#
+# 使用：cp config.toml.example config.toml
+#   带配置启动：danmaku-api -c config.toml
+#   默认启动：  ./danmaku-api        （完全不读配置文件，全部使用内置默认值）
+#
+# 所有字段均可省略；省略的字段自动取内置默认值（即下面展示的值）。
+
+# 访问 token：默认 87654321 时可免 token 访问，改成其他值后 URL 第一段需带 token
+token = "87654321"
+
+# 监听端口 / 代理端口
+port = 9321
+proxy_port = 5321
+
+# 搜索源顺序（兼容原配置项；实际弹幕抓取源固定为 tencent/youku/iqiyi/mango/bilibili/migu/sohu/leshi）
+source_order = ["douban", "360", "renren", "hanjutv"]
+
+# 搜索 / 弹幕缓存分钟数
+search_cache_minutes = 3
+comment_cache_minutes = 10
+# 搜索时单个平台最长等待秒数（超时的平台直接跳过）；0 = 不限制
+search_timeout_secs = 8
+
+# 输出格式（目前实现 json；xml/ass 暂未支持）
+output_format = "json"
+
+# 弹幕颜色转换：white（默认，全部强制为白色 0xFFFFFF，对齐原版 CONVERT_COLOR=white）
+#                default（保留各源站原始颜色）
+# 各源原始颜色中存在深色弹幕，在部分客户端/明暗主题下会显示为黑字，故默认转白。
+convert_color = "white"
+
+# ==== 标题 / 剧集匹配 ====
+# 剧名杂音过滤正则；留空使用内置默认规则
+title_noise_filter = ""
+# 标题别名映射：二维数组 [["别名", "标准名"], ...]
+title_mapping_table = []
+# 严格标题匹配
+strict_title_match = false
+# 按剧集标题过滤集数
+episode_title_filter = true
+
+# ==== 多源弹幕合并 ====
+merge_enabled = true
+merge_min_match_ratio = 0.15
+merge_group_minute = 1
+
+# ==== 进阶规则（原始文本，运行时解析；留空表示不启用）====
+# 各规则的文本格式见 MIGRATION.md
+danmu_offset = ""
+auto_match_mapping_table = ""
+custom_merge_rules = ""
+
+# ==== Cookie / 管理鉴权 ====
+# B站 Cookie（需包含 SESSDATA 与 bili_jct），留空则不注入
+bilibili_cookie = ""
+# 管理接口（/api/cookie/*）专用 token；留空则管理接口一律拒绝（默认关闭，安全）。
+# 出于安全不再回退到上面的 token，请单独设置一个与 token 不同的值。
+admin_token = ""
