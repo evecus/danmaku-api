@@ -15,7 +15,6 @@ serde_json = "1"
 toml = "0.8"
 moka = { version = "0.12", features = ["future"] }
 dashmap = "6"
-rquickjs = { version = "0.8", features = ["macro", "futures"] }
 async-trait = "0.1"
 futures = "0.3"
 chrono = "0.4"

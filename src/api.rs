@@ -9,7 +9,6 @@ use crate::merger::{
     merge_search_animes, source_label, split_merge_id,
 };
 use crate::models::*;
-use crate::quickjs_extension::JsExtension;
 use crate::rules::{
     apply_offset, find_custom_rule, is_blocked, parse_auto_match_rules, parse_custom_merge_rules,
     parse_offset_rules, resolve_auto_match, resolve_offset_rule, AutoMatchRule, CustomMergeRule,
@@ -54,7 +53,6 @@ pub struct AppState {
     pub comment_cache: Cache<String, ApiResponse<CommentList>>,
     /// search/episodes 结果缓存（弹窗每次打开都会重搜）
     pub episodes_cache: Cache<String, ApiResponse<SearchEpisodesResult>>,
-    pub js: JsExtension,
     pub matcher: Arc<Matcher>,
     // ==== 匹配/合并进阶规则（启动时解析一次）====
     pub offset_rules: Arc<Vec<OffsetRule>>,
@@ -190,7 +188,7 @@ async fn root(State(s): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "name": "danmaku-api",
         "version": env!("CARGO_PKG_VERSION"),
-        "engine": "rust + quickjs",
+        "engine": "rust",
         "sources": ["tencent", "youku", "iqiyi", "mango", "bilibili", "migu", "sohu", "leshi"],
         "token_required": true,
     }))
@@ -276,12 +274,9 @@ async fn search_anime(
     let query_norm = normalize_title_for_match(&keyword);
     let before = animes.len();
 
-    // 先做标题映射（JS 钩子 + TOML 静态别名），得到完整候选列表（兼作兜底）
+    // 先做标题映射（TOML 静态别名），得到完整候选列表（兼作兜底）
     let mut mapped_all: Vec<Anime> = Vec::with_capacity(animes.len());
     for mut a in animes {
-        if let Ok(Some(mapped_title)) = s.js.map_title(&a.anime_title).await {
-            a.anime_title = mapped_title;
-        }
         a.anime_title = s.matcher.map_title(&a.anime_title);
         mapped_all.push(a);
     }
@@ -707,12 +702,7 @@ async fn search_animes_by_title(s: &AppState, keyword: &str) -> Vec<Anime> {
     let season = get_explicit_season_number(keyword);
     let qn = normalize_title_for_match(keyword);
     let mut scored: Vec<(Anime, u8)> = Vec::new();
-    // 标题映射（JS 钩子）并发提交，避免逐条等待
-    let mapped_titles = futures::future::join_all(raw.iter().map(|a| s.js.map_title(&a.anime_title))).await;
-    for (mut a, mapped) in raw.into_iter().zip(mapped_titles) {
-        if let Ok(Some(mapped)) = mapped {
-            a.anime_title = mapped;
-        }
+    for mut a in raw {
         a.anime_title = s.matcher.map_title(&a.anime_title);
         if !s.matcher.matches(&a.anime_title, keyword, season) {
             continue;
@@ -1424,7 +1414,7 @@ fn write_cookie_to_toml(path: &std::path::Path, cookie: &str) -> anyhow::Result<
     Ok(())
 }
 
-pub fn make_app_state(cfg: Config, js: JsExtension, config_path: std::path::PathBuf) -> AppState {
+pub fn make_app_state(cfg: Config, config_path: std::path::PathBuf) -> AppState {
     let ttl = Duration::from_secs(cfg.search_cache_minutes * 60);
     // 弹幕缓存至少保留 1 分钟：即使配置为 0，也要保证客户端超时重试时能命中上一次的抓取结果。
     let comment_ttl = Duration::from_secs(cfg.comment_cache_minutes.max(1) * 60);
@@ -1467,7 +1457,6 @@ pub fn make_app_state(cfg: Config, js: JsExtension, config_path: std::path::Path
             .time_to_live(comment_ttl)
             .max_capacity(64)
             .build(),
-        js,
         matcher: Arc::new(matcher),
         offset_rules: Arc::new(offset_rules),
         auto_match_rules: Arc::new(auto_match_rules),

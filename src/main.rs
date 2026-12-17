@@ -5,14 +5,12 @@ mod http_client;
 mod matcher;
 mod merger;
 mod models;
-mod quickjs_extension;
 mod sources;
 mod t2s_table;
 
 use api::{build_router, make_app_state};
 use config::Config;
-use quickjs_extension::JsExtension;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// 解析命令行参数：
 ///   danmaku-api -c config.toml   /   danmaku-api --config config.toml
@@ -69,14 +67,8 @@ async fn main() -> anyhow::Result<()> {
 
     sources::set_search_timeout_secs(cfg.search_timeout_secs);
 
-    // 初始化 QuickJS 扩展层，加载自定义脚本（若存在）
-    let js = JsExtension::new()?;
-    let script_dir = Path::new("/opt/dammu/scripts_js");
-    let n = js.load_scripts(script_dir).await?;
-    tracing::info!("加载 JS 扩展脚本 {} 个", n);
-
     // Cookie 在线保存时回写同一份 TOML；默认运行时仅内存生效，不落盘。
-    let state = make_app_state(cfg.clone(), js, config_path.unwrap_or_default());
+    let state = make_app_state(cfg.clone(), config_path.unwrap_or_default());
     let app = build_router(state);
 
     let addr = format!("0.0.0.0:{}", cfg.port);
