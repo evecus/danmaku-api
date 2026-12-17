@@ -11,7 +11,6 @@
 
 use crate::t2s_table::to_simplified;
 use regex::Regex;
-use std::sync::OnceLock;
 
 /// 默认的剧名杂音过滤正则（对应 config.toml 的 title_noise_filter）。
 /// 去掉画质/配音/版本等噪音词，避免阻塞匹配。

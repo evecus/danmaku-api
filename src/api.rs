@@ -186,7 +186,7 @@ fn admin_ok(state: &AppState, token: Option<&str>) -> bool {
     t == state.cfg.admin_token
 }
 
-async fn root(State(s): State<AppState>) -> Json<serde_json::Value> {
+async fn root(State(_s): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "name": "danmaku-api",
         "version": env!("CARGO_PKG_VERSION"),

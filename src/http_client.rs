@@ -28,7 +28,6 @@ pub struct HttpClient {
     /// 代理故障回退直连成功后置为 now+60，60 秒后再自动尝试恢复代理。
     /// 用 Arc 使多个 HttpClient 克隆共享同一份回退状态。
     direct_until: Arc<AtomicU64>,
-    timeout: Duration,
     retries: u32,
     /// B站 Cookie（仅注入 *.bilibili.com / biliapi 请求）
     bilibili_cookie: SharedCookie,
@@ -42,11 +41,8 @@ fn now_secs() -> u64 {
 }
 
 impl HttpClient {
-    pub fn new() -> Result<Self> {
-        Self::with_cookie(Arc::new(RwLock::new(String::new())))
-    }
-
     /// 构造时绑定共享 Cookie（应用_state 持有同一个 Arc，便于运行时更新）。
+    #[allow(dead_code)]
     pub fn with_cookie(bilibili_cookie: SharedCookie) -> Result<Self> {
         Self::with_cookie_and_proxy(bilibili_cookie, None, false)
     }
@@ -94,7 +90,6 @@ impl HttpClient {
             client,
             direct_client,
             direct_until: Arc::new(AtomicU64::new(0)),
-            timeout: Duration::from_secs(25),
             retries: 2,
             bilibili_cookie,
         })
@@ -150,6 +145,7 @@ impl HttpClient {
     }
 
     /// 返回共享 Cookie 句柄，供管理接口读写。
+    #[allow(dead_code)]
     pub fn cookie_handle(&self) -> SharedCookie {
         self.bilibili_cookie.clone()
     }
@@ -329,10 +325,6 @@ impl HttpClient {
     /// 暴露底层 client（需要读取响应头如 set-cookie 时使用）
     pub fn client_for_cookie(&self) -> &reqwest::Client {
         &self.client
-    }
-
-    pub fn timeout(&self) -> Duration {
-        self.timeout
     }
 }
 

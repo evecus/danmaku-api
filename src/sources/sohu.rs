@@ -12,7 +12,6 @@ use anyhow::{anyhow, Result};
 use md5::{Digest, Md5};
 use regex::Regex;
 use serde_json::Value;
-use std::sync::OnceLock;
 
 const SEARCH_SECRET: &str = "vxWaXm3C5SA9&fpc";
 const PLAYLIST_API: &str = "https://pl.hd.sohu.com/videolist";

@@ -317,23 +317,6 @@ pub fn merge_comment_lists(groups: Vec<(String, Vec<Comment>)>, group_minute: u6
     result
 }
 
-/// 无去重的简单多路合并（仅按时间排序），用于不需要去重时。
-pub fn merge_concat(groups: Vec<Vec<Comment>>) -> Vec<Comment> {
-    let mut all: Vec<Comment> = groups.into_iter().flatten().collect();
-    all.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
-    all
-}
-
-/// 按集号对齐多路分集，生成合并分集列表。
-///
-/// 以第一路（主源）的分集顺序为基准，其余各源按集号（从标题提取）对齐：
-/// - 集号相同的多源分集合并为一条，episode_id 用 `$$$` 拼接 `source:realId`
-/// - 主源分集中没有对应集号的副源集，作为 orphan 追加
-/// - 提取不到集号的分集按索引位置兜底对齐
-pub fn merge_episode_lists(groups: Vec<(String, Vec<Episode>)>) -> Vec<Episode> {
-    merge_episode_lists_remapped(groups, &HashMap::new())
-}
-
 /// 带集数重映射的分集合并。
 /// `remap` 的 key 为来源，value 为 (副源集号 -> 主源集号)，来自 CUSTOM_MERGE_RULES 的 E 区间路由。
 /// 副源分集在对齐前先按映射转换集号，解决跨源集数错位。

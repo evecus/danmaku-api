@@ -25,11 +25,6 @@ fn parse_seg(tag: &str) -> Option<i32> {
     it.as_str().parse::<i32>().ok()
 }
 
-fn is_seg(tag: &str) -> bool {
-    let t = tag.trim();
-    t.len() >= 2 && matches!(t.chars().next(), Some('S' | 's' | 'E' | 'e')) && t[1..].chars().all(|c| c.is_ascii_digit())
-}
-
 // ============================================================================
 // DANMU_OFFSET —— 弹幕时间偏移
 // ============================================================================
@@ -558,6 +553,7 @@ pub fn find_custom_rule<'a>(
 }
 
 /// 用路由的 E 区间映射，把副源集号转成主源集号；无命中返回原值。
+#[allow(dead_code)]
 pub fn route_episode(rule: &CustomMergeRule, sec_ep: i32) -> i32 {
     for rt in &rule.routes {
         if sec_ep >= rt.sec_start && sec_ep <= rt.sec_end {

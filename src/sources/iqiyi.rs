@@ -739,7 +739,6 @@ fn parse_xml_danmu(xml: &str) -> Vec<Comment> {
 #[derive(Debug)]
 struct PField {
     num: u64,
-    wire: u64,
     bytes: Option<Vec<u8>>,
     value: Option<String>,
 }
@@ -782,7 +781,6 @@ fn parse_fields(b: &[u8]) -> Vec<PField> {
                 Ok((v, nxt)) => {
                     fields.push(PField {
                         num,
-                        wire,
                         bytes: None,
                         value: Some(v.to_string()),
                     });
@@ -791,7 +789,7 @@ fn parse_fields(b: &[u8]) -> Vec<PField> {
                 Err(_) => break,
             },
             1 => {
-                fields.push(PField { num, wire, bytes: None, value: None });
+                fields.push(PField { num, bytes: None, value: None });
                 off += 8;
             }
             2 => match read_varint(b, off) {
@@ -804,7 +802,6 @@ fn parse_fields(b: &[u8]) -> Vec<PField> {
                     let raw = &b[off..end];
                     fields.push(PField {
                         num,
-                        wire,
                         value: Some(String::from_utf8_lossy(raw).to_string()),
                         bytes: Some(raw.to_vec()),
                     });
@@ -813,7 +810,7 @@ fn parse_fields(b: &[u8]) -> Vec<PField> {
                 Err(_) => break,
             },
             5 => {
-                fields.push(PField { num, wire, bytes: None, value: None });
+                fields.push(PField { num, bytes: None, value: None });
                 off += 4;
             }
             _ => break,

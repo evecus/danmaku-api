@@ -41,11 +41,6 @@ pub struct Anime {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct EpisodeList {
-    pub episodes: Vec<Episode>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Episode {
     pub episode_id: String,
     /// 与 episode_id 同值（带 {source}: 前缀），供按弹弹play 驼峰字段取 id 的客户端使用。
