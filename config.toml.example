@@ -9,9 +9,17 @@
 # 访问 token：默认 dm1234 时可免 token 访问，改成其他值后 URL 第一段需带 token
 token = "dm1234"
 
-# 监听端口 / 代理端口
+# 监听端口
 port = 9321
-proxy_port = 5321
+
+# 出站代理：弹幕搜索/抓取的 HTTP 请求全部走该代理，留空 = 不使用代理（直连）
+# 支持 host:port（自动按 HTTP 代理处理）或完整 URL，mixed（HTTP+SOCKS）端口直接填 host:port 即可
+# proxy = "127.0.0.1:1080"
+proxy = ""
+
+# 代理直连回退（默认开启）：代理连不通（拒连/连接超时）时自动改走直连，
+# 恢复后 60 秒内继续直连再自动尝试代理。设为 false 则代理故障时直接报错不回退。
+proxy_fallback = true
 
 # 搜索源顺序（兼容原配置项；实际弹幕抓取源固定为 tencent/youku/iqiyi/mango/bilibili/migu/sohu/leshi）
 source_order = ["douban", "360", "renren", "hanjutv"]

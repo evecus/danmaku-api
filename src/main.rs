@@ -56,9 +56,9 @@ async fn main() -> anyhow::Result<()> {
         None => Config::default(),
     };
     tracing::info!(
-        "配置加载完成: port={} proxies={} token={} sources={:?} config={}",
+        "配置加载完成: port={} proxy={} token={} sources={:?} config={}",
         cfg.port,
-        cfg.proxy_port,
+        cfg.proxy.as_str().is_empty().then_some("<未配置，直连>").unwrap_or(&cfg.proxy),
         cfg.token,
         cfg.source_order,
         config_path

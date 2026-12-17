@@ -12,7 +12,12 @@ use std::path::Path;
 pub struct Config {
     pub token: String,
     pub port: u16,
-    pub proxy_port: u16,
+    /// 出站代理地址，如 "127.0.0.1:1080" 或 "http://127.0.0.1:1080"。
+    /// 留空（默认）表示不使用代理，所有弹幕搜索/抓取请求直连。
+    pub proxy: String,
+    /// 代理直连回退：配置了 proxy 且此值为 true（默认）时，
+    /// 代理连不通（拒连/连接超时）自动回退直连，60 秒后再尝试恢复代理。
+    pub proxy_fallback: bool,
     pub source_order: Vec<String>,
     pub search_cache_minutes: u64,
     pub comment_cache_minutes: u64,
@@ -49,7 +54,8 @@ impl Default for Config {
         Self {
             token: "dm1234".into(),
             port: 9321,
-            proxy_port: 5321,
+            proxy: String::new(),
+            proxy_fallback: true,
             source_order: vec![
                 "douban".into(),
                 "360".into(),
@@ -109,6 +115,23 @@ impl Config {
             Some(t) => t == self.token,
         }
     }
+
+    /// 返回规范化后的出站代理地址；未配置（留空）返回 None。
+    /// 兼容三种写法：
+    ///   proxy = "127.0.0.1:1080"                → http://127.0.0.1:1080
+    ///   proxy = "http://127.0.0.1:1080"         → 原样
+    ///   proxy = "socks5://127.0.0.1:1080"       → 原样
+    pub fn proxy_url(&self) -> Option<String> {
+        let s = self.proxy.trim();
+        if s.is_empty() {
+            return None;
+        }
+        if s.contains("://") {
+            Some(s.to_string())
+        } else {
+            Some(format!("http://{}", s))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -129,9 +152,35 @@ mod tests {
         assert_eq!(c.token, "abc");
         assert_eq!(c.port, 1234);
         // 未写出的字段走 Default
-        assert_eq!(c.proxy_port, 5321);
+        assert_eq!(c.proxy, "");
         assert_eq!(c.search_cache_minutes, 3);
         assert!(c.title_mapping_table.is_empty());
+    }
+
+    #[test]
+    fn proxy_url_normalization() {
+        // 未配置 → 不使用代理
+        let c: Config = toml::from_str("proxy = \"\"").unwrap();
+        assert_eq!(c.proxy_url(), None);
+        let c: Config = toml::from_str("").unwrap();
+        assert_eq!(c.proxy_url(), None);
+        // 纯 host:port → 自动补 http://
+        let c: Config = toml::from_str("proxy = \"127.0.0.1:1080\"").unwrap();
+        assert_eq!(c.proxy_url(), Some("http://127.0.0.1:1080".into()));
+        // 带协议 → 原样保留
+        let c: Config = toml::from_str("proxy = \"socks5://127.0.0.1:1080\"").unwrap();
+        assert_eq!(
+            c.proxy_url(),
+            Some("socks5://127.0.0.1:1080".into())
+        );
+        // 旧版配置项 proxy_port 已移除，忽略不报错
+        let c: Config = toml::from_str("proxy_port = 5321").unwrap();
+        assert_eq!(c.proxy_url(), None);
+        // 回退开关默认开启，可显式关闭
+        let c: Config = toml::from_str("proxy_fallback = false").unwrap();
+        assert!(!c.proxy_fallback);
+        let c = Config::default();
+        assert!(c.proxy_fallback);
     }
 
     #[test]

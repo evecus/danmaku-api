@@ -1342,10 +1342,13 @@ async fn cookie_qr_check(
         "https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key={}",
         key
     );
-    let resp = s.http_handle().client_for_cookie().get(&url)
-        .header("User-Agent", UA_PC)
-        .header("Referer", "https://www.bilibili.com/")
-        .send().await;
+    let resp = s.http_handle()
+        .send_req(&url, |c| {
+            c.get(&url)
+                .header("User-Agent", UA_PC)
+                .header("Referer", "https://www.bilibili.com/")
+        })
+        .await;
     let resp = match resp {
         Ok(r) => r,
         Err(e) => return Json(serde_json::json!({ "success": false, "message": format!("轮询失败: {}", e) })),
@@ -1427,7 +1430,12 @@ pub fn make_app_state(cfg: Config, js: JsExtension, config_path: std::path::Path
     let comment_ttl = Duration::from_secs(cfg.comment_cache_minutes.max(1) * 60);
     // 共享 Cookie：管理接口保存后即时生效，无需重启
     let shared_cookie: SharedCookie = Arc::new(RwLock::new(cfg.bilibili_cookie.clone()));
-    let http = HttpClient::with_cookie(shared_cookie.clone()).expect("HTTP client init failed");
+    let http = HttpClient::with_cookie_and_proxy(
+        shared_cookie.clone(),
+        cfg.proxy_url().as_deref(),
+        cfg.proxy_fallback,
+    )
+    .expect("HTTP client init failed");
     let matcher = Matcher::new(
         if cfg.title_noise_filter.is_empty() { None } else { Some(&cfg.title_noise_filter) },
         &cfg.title_mapping_table,

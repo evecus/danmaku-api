@@ -5,8 +5,12 @@
 
 use anyhow::{anyhow, Result};
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE, REFERER, USER_AGENT};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// 回退直连后的保持时长（秒）：期间不再尝试代理，避免每个请求都白等代理超时。
+const DIRECT_FALLBACK_HOLD_SECS: u64 = 60;
 
 pub const UA_PC: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 pub const UA_MAC: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36";
@@ -16,11 +20,25 @@ pub type SharedCookie = Arc<RwLock<String>>;
 
 #[derive(Clone)]
 pub struct HttpClient {
+    /// 主通道 client（配置代理时 = 代理通道；未配置 = 直连）
     client: reqwest::Client,
+    /// 直连兜底 client：仅当配置了代理且启用回退时存在
+    direct_client: Option<reqwest::Client>,
+    /// 直连兜底生效截止时间（unix 秒）；0 表示当前走主通道。
+    /// 代理故障回退直连成功后置为 now+60，60 秒后再自动尝试恢复代理。
+    /// 用 Arc 使多个 HttpClient 克隆共享同一份回退状态。
+    direct_until: Arc<AtomicU64>,
     timeout: Duration,
     retries: u32,
     /// B站 Cookie（仅注入 *.bilibili.com / biliapi 请求）
     bilibili_cookie: SharedCookie,
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 impl HttpClient {
@@ -30,19 +48,105 @@ impl HttpClient {
 
     /// 构造时绑定共享 Cookie（应用_state 持有同一个 Arc，便于运行时更新）。
     pub fn with_cookie(bilibili_cookie: SharedCookie) -> Result<Self> {
-        let client = reqwest::Client::builder()
+        Self::with_cookie_and_proxy(bilibili_cookie, None, false)
+    }
+
+    /// 同 with_cookie，但可指定出站代理（弹幕搜索/抓取全部走该代理）。
+    /// proxy=None 时不使用任何代理（包括环境变量里的 HTTP_PROXY 等），强制直连。
+    /// fallback=true 且配置了代理时，代理连不通（拒连/连接超时）自动回退直连。
+    pub fn with_cookie_and_proxy(
+        bilibili_cookie: SharedCookie,
+        proxy: Option<&str>,
+        fallback: bool,
+    ) -> Result<Self> {
+        let mut builder = reqwest::Client::builder()
             // 上游站点 (腾讯 / 爱奇艺等) 在跨境 / 晚高峰线路上较慢, 15s 容易误判超时而丢段.
             .timeout(Duration::from_secs(25))
             .connect_timeout(Duration::from_secs(10))
             .gzip(true)
-            .brotli(true)
-            .build()?;
+            .brotli(true);
+        let mut direct_client = None;
+        match proxy {
+            Some(url) => {
+                tracing::info!("HTTP 出站代理已启用: {}", url);
+                // Proxy::all 对 https 走 CONNECT，兼容 mixed（HTTP+SOCKS）入站端口
+                builder = builder.proxy(reqwest::Proxy::all(url)?);
+                if fallback {
+                    let direct = reqwest::Client::builder()
+                        .timeout(Duration::from_secs(25))
+                        .connect_timeout(Duration::from_secs(10))
+                        .gzip(true)
+                        .brotli(true)
+                        .no_proxy()
+                        .build()?;
+                    tracing::info!("代理直连回退已启用：代理连不通时自动直连（保持 60 秒）");
+                    direct_client = Some(direct);
+                }
+            }
+            None => {
+                tracing::info!("未配置代理，弹幕请求直连");
+                // 显式忽略系统环境变量代理，保证「不配置就是不使用」
+                builder = builder.no_proxy();
+            }
+        }
+        let client = builder.build()?;
         Ok(Self {
             client,
+            direct_client,
+            direct_until: Arc::new(AtomicU64::new(0)),
             timeout: Duration::from_secs(25),
             retries: 2,
             bilibili_cookie,
         })
+    }
+
+    /// 统一出站入口：优先走主通道（代理）。
+    /// - 直连兜底生效期内：直接走直连，直连也连不通再退回代理；
+    /// - 主通道为连接类错误（代理拒连/连接超时）且启用了回退：本次请求改走直连，
+    ///   成功后 60 秒内后续请求直接走直连，之后自动恢复尝试代理。
+    /// 注意：只对"代理本身连不通"回退；上游站返回 HTTP 错误/响应慢不触发回退。
+    pub async fn send_req(
+        &self,
+        url: &str,
+        build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        // 兜底生效期内：先试直连
+        if self.direct_until.load(Ordering::Relaxed) > now_secs() {
+            if let Some(direct) = &self.direct_client {
+                match build(direct).send().await {
+                    Ok(resp) => return Ok(resp),
+                    Err(e) => {
+                        tracing::warn!("直连兜底也失败({})，改走代理: {}", e, url);
+                        self.direct_until.store(0, Ordering::Relaxed);
+                        return build(&self.client).send().await.map_err(anyhow::Error::from);
+                    }
+                }
+            }
+        }
+        match build(&self.client).send().await {
+            Ok(resp) => Ok(resp),
+            Err(e) => {
+                if let Some(direct) = &self.direct_client {
+                    if e.is_connect() {
+                        tracing::warn!("代理连不通({})，本次请求回退直连: {}", e, url);
+                        match build(direct).send().await {
+                            Ok(resp) => {
+                                // 直连可用：60 秒内后续请求直接走直连，之后自动尝试恢复代理
+                                self.direct_until.store(
+                                    now_secs() + DIRECT_FALLBACK_HOLD_SECS,
+                                    Ordering::Relaxed,
+                                );
+                                return Ok(resp);
+                            }
+                            Err(e2) => {
+                                return Err(anyhow!("proxy: {}; direct: {}", e, e2));
+                            }
+                        }
+                    }
+                }
+                Err(e.into())
+            }
+        }
     }
 
     /// 返回共享 Cookie 句柄，供管理接口读写。
@@ -78,7 +182,7 @@ impl HttpClient {
                 headers.insert(REFERER, HeaderValue::from_str(r)?);
             }
             self.apply_cookie(&mut headers, url);
-            match self.client.get(url).headers(headers).send().await {
+            match self.send_req(url, |c| c.get(url).headers(headers.clone())).await {
                 Ok(resp) => {
                     if !resp.status().is_success() {
                         last_err = Some(anyhow!("HTTP {}", resp.status()));
@@ -114,7 +218,7 @@ impl HttpClient {
             }
         }
         self.apply_cookie(&mut headers, url);
-        let resp = self.client.get(url).headers(headers).send().await?;
+        let resp = self.send_req(url, |c| c.get(url).headers(headers.clone())).await?;
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP {}", resp.status()));
         }
@@ -148,7 +252,7 @@ impl HttpClient {
             }
         }
         self.apply_cookie(&mut headers, url);
-        let resp = self.client.get(url).headers(headers).send().await?;
+        let resp = self.send_req(url, |c| c.get(url).headers(headers.clone())).await?;
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP {}", resp.status()));
         }
@@ -174,7 +278,7 @@ impl HttpClient {
                 headers.insert(reqwest::header::COOKIE, HeaderValue::from_str(c)?);
             }
         }
-        let resp = self.client.get(url).headers(headers).send().await?;
+        let resp = self.send_req(url, |c| c.get(url).headers(headers.clone())).await?;
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP {}", resp.status()));
         }
@@ -195,11 +299,8 @@ impl HttpClient {
                 headers.insert(name, val);
             }
         }
-        let resp = self.client
-            .post(url)
-            .headers(headers)
-            .body(body.to_string())
-            .send()
+        let resp = self
+            .send_req(url, |c| c.post(url).headers(headers.clone()).body(body.to_string()))
             .await?;
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP {}", resp.status()));
@@ -218,7 +319,7 @@ impl HttpClient {
         if let Some(r) = referer {
             headers.insert(REFERER, HeaderValue::from_str(r)?);
         }
-        let resp = self.client.post(url).headers(headers).body(body.to_string()).send().await?;
+        let resp = self.send_req(url, |c| c.post(url).headers(headers.clone()).body(body.to_string())).await?;
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP {}", resp.status()));
         }
